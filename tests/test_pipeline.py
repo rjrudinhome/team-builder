@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from team_builder.availability_updates import main as availability_updates_main
 from team_builder.availability_updates import merge_latest_availability
 from team_builder.pipeline import (
     ASSIGNED_PRACTICE_SLOT_FIELDS,
@@ -224,6 +225,129 @@ class PipelineTests(unittest.TestCase):
                 [row["status"] for row in audit],
                 ["SUPERSEDED", "UPDATED", "UPDATED", "UNKNOWN_UUID", "INVALID_UPDATE", "TIMESTAMP_TIE", "TIMESTAMP_TIE"],
             )
+
+    def test_availability_updates_apply_to_coaches_by_uuid_without_changing_sources(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            players = directory / "downloads" / "players.csv"
+            coaches = directory / "downloads" / "coaches.csv"
+            updates = directory / "downloads" / "availability-updates.csv"
+            players_output = directory / "processed" / "updated-players.csv"
+            coaches_output = directory / "processed" / "updated-coaches.csv"
+            players_report = directory / "processed" / "players-report.csv"
+            coaches_report = directory / "processed" / "coaches-report.csv"
+            players.parent.mkdir()
+            players.write_text(
+                "UUID,Player First Name,Player Last Name,FriendRequests,Monday,Tuesday,Wednesday,Thursday,Friday\n"
+                "p-1,Player,One,Keep friend,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "shared,Player,Shared,,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n",
+                encoding="utf-8",
+            )
+            coaches.write_text(
+                "UUID,Volunteer First Name,Volunteer Last Name,Volunteer Role,Monday_1,Tuesday_1,Wednesday_1,Thursday_1,Friday_1\n"
+                "c-1,Coach,One,Head Coach,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "c-1,Coach,One,Assistant,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "shared,Coach,Shared,Assistant,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n",
+                encoding="utf-8",
+            )
+            updates.write_text(
+                "UUID,Registration Date/Time,Monday,Tuesday,Wednesday,Thursday,Friday\n"
+                "p-1,01/02/2027 09:00:00,Available early only - 5:30 pm to 7:30 pm,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "c-1,01/02/2027 10:00:00,Available late only - 7:00 pm to 9:00 pm,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "shared,01/02/2027 11:00:00,Available either slot,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "unknown,01/02/2027 12:00:00,Available either slot,Unavailable,Unavailable,Unavailable,Unavailable\n",
+                encoding="utf-8",
+            )
+            source_players = players.read_bytes()
+            source_coaches = coaches.read_bytes()
+            player_uuids = {"p-1", "shared"}
+            coach_uuids = {"c-1", "shared"}
+
+            player_summary = merge_latest_availability(
+                players,
+                updates,
+                players_output,
+                players_report,
+                other_uuids=coach_uuids,
+            )
+            coach_summary = merge_latest_availability(
+                coaches,
+                updates,
+                coaches_output,
+                coaches_report,
+                availability_fields={day: f"{day}_1" for day in (
+                    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"
+                )},
+                first_name_field="Volunteer First Name",
+                last_name_field="Volunteer Last Name",
+                report_name_field="coach_name",
+                other_uuids=player_uuids,
+                entity_label="coach",
+                allow_duplicate_uuids=True,
+            )
+
+            with players_output.open(newline="") as handle:
+                updated_players = {row["UUID"]: row for row in csv.DictReader(handle)}
+            with coaches_output.open(newline="") as handle:
+                updated_coaches = list(csv.DictReader(handle))
+            with coaches_report.open(newline="") as handle:
+                coach_audit = list(csv.DictReader(handle))
+
+            self.assertEqual(updated_players["p-1"]["Monday"], "Available early only - 5:30 pm to 7:30 pm")
+            self.assertEqual(updated_players["p-1"]["FriendRequests"], "Keep friend")
+            coach_rows = [row for row in updated_coaches if row["UUID"] == "c-1"]
+            self.assertEqual(len(coach_rows), 2)
+            self.assertTrue(all(row["Monday_1"] == "Available late only - 7:00 pm to 9:00 pm" for row in coach_rows))
+            self.assertEqual(player_summary["UPDATED"], 1)
+            self.assertEqual(player_summary["AMBIGUOUS_UUID"], 1)
+            self.assertEqual(coach_summary["UPDATED"], 1)
+            self.assertEqual(coach_summary["AMBIGUOUS_UUID"], 1)
+            self.assertEqual(coach_summary["UNKNOWN_UUID"], 1)
+            updated_report = next(row for row in coach_audit if row["uuid"] == "c-1")
+            self.assertEqual(updated_report["status"], "UPDATED")
+            self.assertEqual(updated_report["coach_name"], "Coach One")
+            self.assertIn("all 2 canonical coach rows", updated_report["detail"])
+            self.assertEqual(players.read_bytes(), source_players)
+            self.assertEqual(coaches.read_bytes(), source_coaches)
+
+    def test_availability_update_cli_uses_downloads_and_processed_folders(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data_dir = Path(temporary)
+            downloads = data_dir / "downloads"
+            downloads.mkdir()
+            players = downloads / "players.csv"
+            coaches = downloads / "coaches.csv"
+            updates = downloads / "availability-updates.csv"
+            players.write_text(
+                "UUID,Player First Name,Player Last Name,Monday,Tuesday,Wednesday,Thursday,Friday\n"
+                "p-1,Player,One,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n",
+                encoding="utf-8",
+            )
+            coaches.write_text(
+                "UUID,Volunteer First Name,Volunteer Last Name,Monday_1,Tuesday_1,Wednesday_1,Thursday_1,Friday_1\n"
+                "c-1,Coach,One,Unavailable,Unavailable,Unavailable,Unavailable,Unavailable\n",
+                encoding="utf-8",
+            )
+            updates.write_text(
+                "UUID,Registration Date/Time,Monday,Tuesday,Wednesday,Thursday,Friday\n"
+                "p-1,01/02/2027 09:00:00,Available either slot,Unavailable,Unavailable,Unavailable,Unavailable\n"
+                "c-1,01/02/2027 10:00:00,Available early only - 5:30 pm to 7:30 pm,Unavailable,Unavailable,Unavailable,Unavailable\n",
+                encoding="utf-8",
+            )
+            source_players = players.read_bytes()
+            source_coaches = coaches.read_bytes()
+
+            self.assertEqual(availability_updates_main(["--input-dir", str(data_dir)]), 0)
+
+            processed = data_dir / "processed"
+            with (processed / "updated-coaches.csv").open(newline="") as handle:
+                updated_coach = next(csv.DictReader(handle))
+            self.assertEqual(updated_coach["Monday_1"], "Available early only - 5:30 pm to 7:30 pm")
+            self.assertTrue((processed / "updated-players.csv").is_file())
+            self.assertTrue((processed / "player-availability-report.csv").is_file())
+            self.assertTrue((processed / "coach-availability-report.csv").is_file())
+            self.assertEqual(players.read_bytes(), source_players)
+            self.assertEqual(coaches.read_bytes(), source_coaches)
 
     def test_availability_updates_reject_canonical_overwrite(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -959,6 +1083,12 @@ class PipelineTests(unittest.TestCase):
         counts_path = data / "forecast-team-counts.json"
         try:
             shutil.copy(FIXTURES / "coaches.csv", data / "coaches.csv")
+            processed_coaches = data / "processed" / "updated-coaches.csv"
+            processed_coaches.parent.mkdir()
+            processed_coaches.write_text(
+                (FIXTURES / "coaches.csv").read_text(encoding="utf-8").replace("Coach,One", "Coach,Updated"),
+                encoding="utf-8",
+            )
             shutil.copy(FIXTURES / "practice-slots.csv", data / "practice-slots.csv")
             (data / "2026-4th-overrides.csv").write_text(
                 "constraint_type,subject_id,target_id,value,notes\nassign_head_coach,4th-01,c-1,,head\n",
@@ -973,6 +1103,7 @@ class PipelineTests(unittest.TestCase):
                     "--division", "4th",
                     "--input-dir", str(data),
                     "--players-file", str(FIXTURES / "players.csv"),
+                    "--coaches-file", str(processed_coaches),
                     "--config", str(config_path),
                     "--forecast-name", "select-projection",
                     "--forecast-select", str(projection_path),
@@ -987,6 +1118,8 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual([row["reg_number"] for row in csv.DictReader(fh)], ["103"])
             with (forecast / "07_player_assignments.csv").open(newline="") as fh:
                 self.assertNotIn("103", {row["reg_number"] for row in csv.DictReader(fh)})
+            with (forecast / "01_coaches_normalized.csv").open(newline="") as fh:
+                self.assertEqual(next(csv.DictReader(fh))["coach_name"], "Coach Updated")
         finally:
             shutil.rmtree(data, ignore_errors=True)
 

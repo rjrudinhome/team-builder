@@ -70,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--division", required=True, help="One division, a comma-separated list, or 'all'. Practice slots are assigned across all selected divisions together.")
     parser.add_argument("--input-dir", type=Path, help="Defaults to ../otto-data.")
     parser.add_argument("--players-file", type=Path, help="Defaults to ../otto-data/updated-players.csv.")
+    parser.add_argument("--coaches-file", type=Path, help="Defaults to ../otto-data/coaches.csv.")
     parser.add_argument("--output-dir", type=Path, help="Defaults to ../otto-data/runs/<division>. Single division only.")
     parser.add_argument("--config", type=Path, default=Path("config/2026.json"))
     parser.add_argument("--overrides", type=Path, help="Defaults to ../otto-data/2026-<division>-overrides.csv. Single division only.")
@@ -106,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--output-dir and --overrides apply to a single division only")
     data_dir = args.input_dir or Path("../otto-data")
     players_file = args.players_file or data_dir / "updated-players.csv"
+    coaches_file = args.coaches_file or data_dir / "coaches.csv"
     try:
         projected_select_ids = load_projected_select_ids(args.forecast_select, players_file) if forecast_requested else frozenset()
     except (OSError, ValueError) as error:
@@ -119,7 +121,16 @@ def main(argv: list[str] | None = None) -> int:
             skipped.append({"division": division, "expected_overrides_file": str(overrides)})
             continue
         output_dir = (args.output_dir or runs_dir / division).expanduser().resolve()
-        pipelines.append(Pipeline(division, data_dir, output_dir, config, overrides, players_file, projected_select_ids))
+        pipelines.append(Pipeline(
+            division,
+            data_dir,
+            output_dir,
+            config,
+            overrides,
+            players_file,
+            projected_select_ids,
+            coaches_file,
+        ))
     if not pipelines:
         parser.error("No overrides file found for: " + ", ".join(s["division"] + " (" + s["expected_overrides_file"] + ")" for s in skipped))
     try:

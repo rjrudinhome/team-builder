@@ -201,6 +201,7 @@ class Pipeline:
     overrides_path: Path | None = None
     players_path: Path | None = None
     projected_select_ids: frozenset[str] = field(default_factory=frozenset)
+    coaches_path: Path | None = None
 
     def run(self) -> dict[str, int]:
         return run_divisions([self])[self.division]
@@ -229,7 +230,7 @@ class Pipeline:
     def _normalise(self) -> None:
         labels = self.config["age_group_labels"]
         raw_players = read_csv(self.players_path or self.input_dir / "players.csv")
-        raw_coaches = read_csv(self.input_dir / "coaches.csv")
+        raw_coaches = read_csv(self.coaches_path or self.input_dir / "coaches.csv")
         raw_slots = read_csv(self.input_dir / "practice-slots.csv")
         self.players: list[dict[str, str]] = []
         for raw in raw_players:

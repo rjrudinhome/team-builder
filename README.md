@@ -8,7 +8,7 @@ A deterministic, standard-library-only Python 3.11 pipeline for forming Spring 2
 python3 -m team_builder --division 4th
 ```
 
-From `team-builder/`, the command reads `../otto-data/updated-players.csv`, `coaches.csv`, and `practice-slots.csv`; uses `../otto-data/2026-4th-overrides.csv` when it exists; and recreates reports in `../otto-data/runs/4th/`. `--division` also accepts a comma-separated list (`4th,5th,6th`) or `all`. Practice slots come from one shared pool, so with several divisions every team of every selected division gets its slot in a single joint step: coach availability is always required, the most constrained teams choose first, then moves and swaps improve the coach-cluster fit across divisions, and an even spread over the week is only a last tiebreak. A division runs only when its `2026-<division>-overrides.csv` exists (the confirmed head coaches come from it); others are skipped and named in the console and `runs/skipped_divisions.csv`. A multi-division run also writes `runs/all_team_slots.csv` (one row per slot in use). `--output-dir` and `--overrides` apply to a single division only. Run all divisions together once their overrides exist so no slot is double-booked; separate single-division runs do not know about each other's slots. Every default path is derived from `--division`. Use `--input-dir`, `--players-file ../otto-data/players.csv`, `--overrides`, `--output-dir`, or `--config config/2026.json` to override a default.
+From `team-builder/`, the command reads `../otto-data/updated-players.csv`, `coaches.csv`, and `practice-slots.csv`; uses `../otto-data/2026-4th-overrides.csv` when it exists; and recreates reports in `../otto-data/runs/4th/`. `--division` also accepts a comma-separated list (`4th,5th,6th`) or `all`. Practice slots come from one shared pool, so with several divisions every team of every selected division gets its slot in a single joint step: coach availability is always required, the most constrained teams choose first, then moves and swaps improve the coach-cluster fit across divisions, and an even spread over the week is only a last tiebreak. A division runs only when its `2026-<division>-overrides.csv` exists (the confirmed head coaches come from it); others are skipped and named in the console and `runs/skipped_divisions.csv`. A multi-division run also writes `runs/all_team_slots.csv` (one row per slot in use). `--output-dir` and `--overrides` apply to a single division only. Run all divisions together once their overrides exist so no slot is double-booked; separate single-division runs do not know about each other's slots. Every default path is derived from `--division`. Use `--input-dir`, `--players-file ../otto-data/players.csv`, `--coaches-file`, `--overrides`, `--output-dir`, or `--config config/2026.json` to override a default.
 
 Each concise grade completion line reports the unassigned count, `friend requesters with none met`, and assigned-practice counts by weekday (`M`, `T`, `W`, `R`, `F`). The friend metric includes unresolved/ambiguous friend requests and intentionally ignores coach-request outcomes, so a satisfied coach request does not hide a friend-placement follow-up. Multi-grade runs also print the total across completed grades. `08_friend_requesters_no_friend_met.csv` lists exactly the players counted by that metric. Use `08_unmet_requests.csv` to identify every individual request and reason; `08_players_no_request_met.csv` remains the broader combined friend-and-coach report.
 
@@ -81,7 +81,9 @@ Location,Day,Time,Team,Head Coach
 
 Rows include assigned teams only. Per-grade summaries sort by Monday-Friday, Early-Late, location, then team; the combined all-grade report sorts by location, Monday-Friday, Early-Late, then team. `Location` is the practice school/site. The reports show the head coach only; use `05_coach_assignments.csv` or `08_team_summary.csv` when co-head and assistant assignments are also needed.
 
-## One-time RosterBuddy availability update
+## Legacy one-time RosterBuddy availability update
+
+This is the older 2026 workflow. For new registration exports and parent availability updates, use the `downloads/` and `processed/` workflow below.
 
 From `team-builder/`, run:
 
@@ -91,22 +93,42 @@ python3 merge_rosterbuddy_availability.py
 
 The command matches Otto `Reg Number` to RosterBuddy `RecordID` exactly, replaces availability only for matching records using the five `E` (early), `L` (late), `O` (either), and `X` (neither) codes, and writes `../otto-data/updated-players.csv`. It preserves every other Otto column, including friend and coach requests. `../otto-data/updated-players-merge-report.csv` records updates, unchanged Otto-only rows, and RosterBuddy-only likely withdrawals.
 
-## Repeatable parent availability updates
+## Registration downloads and availability updates
 
-The parent availability form must export `UUID`, `Registration Date/Time`, and `Monday` through `Friday`. `UUID` must be the hidden/prefilled player identifier; the importer ignores names and emails for matching. `Registration Date/Time` uses the form's `MM/DD/YYYY HH:MM:SS` format and determines which repeated response wins.
+Keep downloaded registration exports separate from working files. Store all raw exports outside this repository:
 
-From `team-builder/`, test with the synthetic export:
-
-```bash
-python3 merge_availability_updates.py \
-  --updates-file ../otto-data/availability-updates-test.csv \
-  --output-file ../otto-data/updated-players-availability.csv \
-  --report-file ../otto-data/updated-players-availability-report.csv
+```text
+../otto-data/
+  downloads/
+    players.csv
+    coaches.csv
+    availability-updates.csv
+  processed/
+    updated-players.csv
+    updated-coaches.csv
+    player-availability-report.csv
+    coach-availability-report.csv
 ```
 
-For regular use, replace `--updates-file` with the current form export or omit it to use `../otto-data/availability-updates.csv`. The command always reads `../otto-data/updated-players.csv` by default and writes a separate `updated-players-availability.csv`; it refuses to overwrite the canonical input. It applies only Monday-Friday values, preserving friend requests, coach requests, and every other player field.
+`downloads/` is the source-of-truth landing folder: put the latest player export, coach export, and practice-availability form export there without editing them. The merge command writes new files to `processed/` and never overwrites the downloaded exports. Practice slots, private overrides, and generated team reports remain in their current `otto-data/` locations.
 
-The audit CSV records `UPDATED`, `SUPERSEDED`, `INVALID_UPDATE`, `UNKNOWN_UUID`, and `TIMESTAMP_TIE` outcomes. An invalid newer response does not replace a prior valid response. If multiple valid responses for the same UUID share the latest timestamp, all tied updates are rejected and the player's existing availability is retained.
+The availability form export must include `UUID`, `Registration Date/Time`, and `Monday` through `Friday`. The hidden/prefilled `UUID` is the only matching key; names and emails are ignored. `Registration Date/Time` uses `MM/DD/YYYY HH:MM:SS` and determines which valid response wins. Coach responses are matched against the coach export by UUID and their weekday values are written to `Monday_1` through `Friday_1`; player values are written to `Monday` through `Friday`. If an Otto coach UUID occurs on multiple rows (for example, one coach linked to multiple registered children), the update is applied to every matching coach row. All other fields are preserved.
+
+From `team-builder/`, run:
+
+```bash
+python3 merge_availability_updates.py
+```
+
+The defaults use the folder layout above. To use different locations, specify `--downloads-dir`, `--processed-dir`, or individual `--players-file`, `--coaches-file`, `--updates-file`, `--players-output-file`, `--coaches-output-file`, `--players-report-file`, and `--coaches-report-file` paths. The old `--output-file` and `--report-file` options remain aliases for player output and report paths. Run the team builder using the processed player and coach exports:
+
+```bash
+python3 -m team_builder --division all \
+  --players-file ../otto-data/processed/updated-players.csv \
+  --coaches-file ../otto-data/processed/updated-coaches.csv
+```
+
+The player and coach audit CSVs record `UPDATED`, `SUPERSEDED`, `INVALID_UPDATE`, `UNKNOWN_UUID`, `AMBIGUOUS_UUID`, `TIMESTAMP_TIE`, and duplicate-player-UUID outcomes. A UUID present in both player and coach exports is treated as ambiguous and not updated. An invalid newer response does not replace a prior valid response. If multiple valid responses for the same UUID share the latest timestamp, all tied updates are rejected and existing availability is retained. The source exports are never changed.
 
 `08_friend_requesters_no_friend_met.csv` lists exactly the terminal metric's friend-requesting players who have no satisfied friend request, including players whose coach request is satisfied. `08_players_no_request_met.csv` separately lists players who made at least one friend or coach request but had none of either type satisfied. Both include contact details, availability, and the most actionable unmet reason; players with no requests are excluded. These reports are private.
 
