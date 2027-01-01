@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from team_builder.availability_updates import main as availability_updates_main
 from team_builder.availability_updates import merge_latest_availability
@@ -337,7 +338,8 @@ class PipelineTests(unittest.TestCase):
             source_players = players.read_bytes()
             source_coaches = coaches.read_bytes()
 
-            self.assertEqual(availability_updates_main(["--input-dir", str(data_dir)]), 0)
+            with patch("team_builder.availability_updates.DATA_DIR", data_dir):
+                self.assertEqual(availability_updates_main([]), 0)
 
             processed = data_dir / "processed"
             with (processed / "updated-coaches.csv").open(newline="") as handle:
@@ -1066,13 +1068,46 @@ class PipelineTests(unittest.TestCase):
 
     def test_cli_runs_only_divisions_with_overrides(self):
         data = Path(tempfile.mkdtemp())
-        (data / "overrides.csv").write_text("", encoding="utf-8")
         from team_builder.cli import main
         try:
             with self.assertRaises(SystemExit):
-                main(["--division", "all", "--input-dir", str(data)])
+                main(["--players-file", str(data / "players.csv")])
             with self.assertRaises(SystemExit):
-                main(["--division", "4th,5th", "--output-dir", str(data / "x"), "--input-dir", str(data)])
+                main(["--coaches-file", str(data / "coaches.csv")])
+            with self.assertRaises(SystemExit):
+                main(["--input-dir", str(data)])
+            with self.assertRaises(SystemExit):
+                main(["--division", "4th,5th", "--output-dir", str(data / "x")])
+            with self.assertRaises(SystemExit):
+                availability_updates_main(["--updates-file", str(data / "updates.csv")])
+            with self.assertRaises(SystemExit):
+                availability_updates_main(["--input-dir", str(data)])
+        finally:
+            shutil.rmtree(data, ignore_errors=True)
+
+    def test_cli_defaults_to_all_configured_divisions_and_processed_inputs(self):
+        data = Path(tempfile.mkdtemp())
+        processed = data / "processed"
+        processed.mkdir()
+        config_path = data / "config.json"
+        try:
+            shutil.copy(FIXTURES / "players.csv", processed / "updated-players.csv")
+            shutil.copy(FIXTURES / "coaches.csv", processed / "updated-coaches.csv")
+            shutil.copy(FIXTURES / "practice-slots.csv", data / "practice-slots.csv")
+            (data / "2026-4th-overrides.csv").write_text(
+                "constraint_type,subject_id,target_id,value,notes\nassign_head_coach,4th-01,c-1,,head\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                json.dumps({**CONFIG, "team_counts": {"4th": 1, "5th": 1}}),
+                encoding="utf-8",
+            )
+            from team_builder.cli import main
+            with patch("team_builder.cli.DATA_DIR", data):
+                self.assertEqual(main(["--config", str(config_path)]), 0)
+            self.assertTrue((data / "runs" / "4th" / "08_team_summary.csv").is_file())
+            with (data / "runs" / "skipped_divisions.csv").open(newline="") as handle:
+                self.assertEqual([row["division"] for row in csv.DictReader(handle)], ["5th"])
         finally:
             shutil.rmtree(data, ignore_errors=True)
 
@@ -1082,9 +1117,9 @@ class PipelineTests(unittest.TestCase):
         projection_path = data / "projected-select.csv"
         counts_path = data / "forecast-team-counts.json"
         try:
-            shutil.copy(FIXTURES / "coaches.csv", data / "coaches.csv")
             processed_coaches = data / "processed" / "updated-coaches.csv"
             processed_coaches.parent.mkdir()
+            shutil.copy(FIXTURES / "players.csv", processed_coaches.parent / "updated-players.csv")
             processed_coaches.write_text(
                 (FIXTURES / "coaches.csv").read_text(encoding="utf-8").replace("Coach,One", "Coach,Updated"),
                 encoding="utf-8",
@@ -1098,19 +1133,17 @@ class PipelineTests(unittest.TestCase):
             projection_path.write_text("reg_number\n103\n", encoding="utf-8")
             counts_path.write_text('{"4th": 1}\n', encoding="utf-8")
             from team_builder.cli import main
-            self.assertEqual(
-                main([
-                    "--division", "4th",
-                    "--input-dir", str(data),
-                    "--players-file", str(FIXTURES / "players.csv"),
-                    "--coaches-file", str(processed_coaches),
-                    "--config", str(config_path),
-                    "--forecast-name", "select-projection",
-                    "--forecast-select", str(projection_path),
-                    "--forecast-team-counts", str(counts_path),
-                ]),
-                0,
-            )
+            with patch("team_builder.cli.DATA_DIR", data):
+                self.assertEqual(
+                    main([
+                        "--division", "4th",
+                        "--config", str(config_path),
+                        "--forecast-name", "select-projection",
+                        "--forecast-select", str(projection_path),
+                        "--forecast-team-counts", str(counts_path),
+                    ]),
+                    0,
+                )
             forecast = data / "runs" / "forecasts" / "select-projection" / "4th"
             self.assertTrue(forecast.exists())
             self.assertFalse((data / "runs" / "4th").exists())

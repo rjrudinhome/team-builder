@@ -19,6 +19,7 @@ VALID_AVAILABILITY_VALUES = frozenset({
     "Available either slot",
     "Unavailable",
 })
+DATA_DIR = Path("../otto-data")
 
 
 def parse_registration_datetime(value: str) -> datetime:
@@ -202,22 +203,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Apply the latest valid practice-availability form response to player and coach exports by UUID."
     )
-    parser.add_argument("--input-dir", type=Path, default=Path("../otto-data"))
-    parser.add_argument("--downloads-dir", type=Path)
-    parser.add_argument("--processed-dir", type=Path)
-    parser.add_argument("--players-file", type=Path)
-    parser.add_argument("--coaches-file", type=Path)
-    parser.add_argument("--updates-file", type=Path)
     parser.add_argument("--players-output-file", "--output-file", dest="players_output_file", type=Path)
     parser.add_argument("--coaches-output-file", type=Path)
     parser.add_argument("--players-report-file", "--report-file", dest="players_report_file", type=Path)
     parser.add_argument("--coaches-report-file", type=Path)
     args = parser.parse_args(argv)
-    downloads_dir = args.downloads_dir or args.input_dir / "downloads"
-    processed_dir = args.processed_dir or args.input_dir / "processed"
-    players_file = args.players_file or downloads_dir / "players.csv"
-    coaches_file = args.coaches_file or downloads_dir / "coaches.csv"
-    updates_file = args.updates_file or downloads_dir / "availability-updates.csv"
+    downloads_dir = DATA_DIR / "downloads"
+    processed_dir = DATA_DIR / "processed"
+    players_file = downloads_dir / "players.csv"
+    coaches_file = downloads_dir / "coaches.csv"
+    updates_file = downloads_dir / "availability-updates.csv"
     players_output_file = args.players_output_file or processed_dir / "updated-players.csv"
     coaches_output_file = args.coaches_output_file or processed_dir / "updated-coaches.csv"
     players_report_file = args.players_report_file or processed_dir / "player-availability-report.csv"

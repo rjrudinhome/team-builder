@@ -5,10 +5,10 @@ A deterministic, standard-library-only Python 3.11 pipeline for forming Spring 2
 ## Run
 
 ```bash
-python3 -m team_builder --division 4th
+python3 -m team_builder
 ```
 
-From `team-builder/`, the command reads `../otto-data/updated-players.csv`, `coaches.csv`, and `practice-slots.csv`; uses `../otto-data/2026-4th-overrides.csv` when it exists; and recreates reports in `../otto-data/runs/4th/`. `--division` also accepts a comma-separated list (`4th,5th,6th`) or `all`. Practice slots come from one shared pool, so with several divisions every team of every selected division gets its slot in a single joint step: coach availability is always required, the most constrained teams choose first, then moves and swaps improve the coach-cluster fit across divisions, and an even spread over the week is only a last tiebreak. A division runs only when its `2026-<division>-overrides.csv` exists (the confirmed head coaches come from it); others are skipped and named in the console and `runs/skipped_divisions.csv`. A multi-division run also writes `runs/all_team_slots.csv` (one row per slot in use). `--output-dir` and `--overrides` apply to a single division only. Run all divisions together once their overrides exist so no slot is double-booked; separate single-division runs do not know about each other's slots. Every default path is derived from `--division`. Use `--input-dir`, `--players-file ../otto-data/players.csv`, `--coaches-file`, `--overrides`, `--output-dir`, or `--config config/2026.json` to override a default.
+From `team-builder/`, the command reads `../otto-data/processed/updated-players.csv`, `../otto-data/processed/updated-coaches.csv`, and `../otto-data/practice-slots.csv`; uses `../otto-data/2026-<division>-overrides.csv`; and recreates reports in `../otto-data/runs/<division>/`. It runs **all configured divisions** by default. Use `--division 4th` or a comma-separated list (`4th,5th,6th`) to select fewer grades. Source data locations are fixed to the documented `otto-data/` layout; there are no player, coach, or data-root path overrides. Practice slots come from one shared pool, so with several divisions every team of every selected division gets its slot in a single joint step: coach availability is always required, the most constrained teams choose first, then moves and swaps improve the coach-cluster fit across divisions, and an even spread over the week is only a last tiebreak. A division runs only when its override file exists (the confirmed head coaches come from it); others are skipped and named in the console and `runs/skipped_divisions.csv`. A multi-division run also writes `runs/all_team_slots.csv` (one row per slot in use). `--output-dir` and `--overrides` apply to a single division only. Run all divisions together once their overrides exist so no slot is double-booked; separate single-division runs do not know about each other's slots. Use `--config config/2026.json` to select a different configuration.
 
 Each concise grade completion line reports the unassigned count, `friend requesters with none met`, and assigned-practice counts by weekday (`M`, `T`, `W`, `R`, `F`). The friend metric includes unresolved/ambiguous friend requests and intentionally ignores coach-request outcomes, so a satisfied coach request does not hide a friend-placement follow-up. Multi-grade runs also print the total across completed grades. `08_friend_requesters_no_friend_met.csv` lists exactly the players counted by that metric. Use `08_unmet_requests.csv` to identify every individual request and reason; `08_players_no_request_met.csv` remains the broader combined friend-and-coach report.
 
@@ -120,12 +120,11 @@ From `team-builder/`, run:
 python3 merge_availability_updates.py
 ```
 
-The defaults use the folder layout above. To use different locations, specify `--downloads-dir`, `--processed-dir`, or individual `--players-file`, `--coaches-file`, `--updates-file`, `--players-output-file`, `--coaches-output-file`, `--players-report-file`, and `--coaches-report-file` paths. The old `--output-file` and `--report-file` options remain aliases for player output and report paths. Run the team builder using the processed player and coach exports:
+The input paths are fixed to the folder layout above. Optional `--players-output-file`, `--coaches-output-file`, `--players-report-file`, and `--coaches-report-file` flags can change where outputs are written; the old `--output-file` and `--report-file` options remain aliases for player output and report paths. Then build all configured grades, or specify the grades to run:
 
 ```bash
-python3 -m team_builder --division all \
-  --players-file ../otto-data/processed/updated-players.csv \
-  --coaches-file ../otto-data/processed/updated-coaches.csv
+python3 -m team_builder
+python3 -m team_builder --division 4th,5th
 ```
 
 The player and coach audit CSVs record `UPDATED`, `SUPERSEDED`, `INVALID_UPDATE`, `UNKNOWN_UUID`, `AMBIGUOUS_UUID`, `TIMESTAMP_TIE`, and duplicate-player-UUID outcomes. A UUID present in both player and coach exports is treated as ambiguous and not updated. An invalid newer response does not replace a prior valid response. If multiple valid responses for the same UUID share the latest timestamp, all tied updates are rejected and existing availability is retained. The source exports are never changed.

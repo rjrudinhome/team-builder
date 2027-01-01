@@ -15,6 +15,8 @@ from .pipeline import (
     write_csv,
 )
 
+DATA_DIR = Path("../otto-data")
+
 
 def practice_day_summary(teams: list[dict[str, str]]) -> str:
     days = (
@@ -67,10 +69,7 @@ def apply_forecast_team_counts(config: dict[str, object], path: Path) -> dict[st
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build deterministic volleyball teams from CSV exports.")
-    parser.add_argument("--division", required=True, help="One division, a comma-separated list, or 'all'. Practice slots are assigned across all selected divisions together.")
-    parser.add_argument("--input-dir", type=Path, help="Defaults to ../otto-data.")
-    parser.add_argument("--players-file", type=Path, help="Defaults to ../otto-data/updated-players.csv.")
-    parser.add_argument("--coaches-file", type=Path, help="Defaults to ../otto-data/coaches.csv.")
+    parser.add_argument("--division", default="all", help="One division, a comma-separated list, or 'all' (default). Practice slots are assigned across all selected divisions together.")
     parser.add_argument("--output-dir", type=Path, help="Defaults to ../otto-data/runs/<division>. Single division only.")
     parser.add_argument("--config", type=Path, default=Path("config/2026.json"))
     parser.add_argument("--overrides", type=Path, help="Defaults to ../otto-data/2026-<division>-overrides.csv. Single division only.")
@@ -105,9 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     if not requested: parser.error("No division selected")
     if len(requested) > 1 and (args.output_dir or args.overrides):
         parser.error("--output-dir and --overrides apply to a single division only")
-    data_dir = args.input_dir or Path("../otto-data")
-    players_file = args.players_file or data_dir / "updated-players.csv"
-    coaches_file = args.coaches_file or data_dir / "coaches.csv"
+    data_dir = DATA_DIR
+    players_file = data_dir / "processed" / "updated-players.csv"
+    coaches_file = data_dir / "processed" / "updated-coaches.csv"
     try:
         projected_select_ids = load_projected_select_ids(args.forecast_select, players_file) if forecast_requested else frozenset()
     except (OSError, ValueError) as error:
