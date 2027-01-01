@@ -372,9 +372,9 @@ class Pipeline:
         fixed_heads = self.config.get("fixed_team_heads", {}).get(self.division, {})
         fixed_co_heads = self.config.get("fixed_co_heads", {}).get(self.division, {})
         for team_id, coach_id in fixed_heads.items():
-            self.constraints.append({"constraint_type": "assign_head_coach", "subject_id": team_id, "target_id": coach_id, "value": "config", "notes": "2026 fixed head", "status": "valid" if coach_id in self.coach_by_id else "invalid", "detail": ""})
+            self.constraints.append({"constraint_type": "assign_head_coach", "subject_id": team_id, "target_id": coach_id, "value": "config", "notes": "configured fixed head", "status": "valid" if coach_id in self.coach_by_id else "invalid", "detail": ""})
         for team_id, coach_id in fixed_co_heads.items():
-            self.constraints.append({"constraint_type": "assign_co_head_coach", "subject_id": team_id, "target_id": coach_id, "value": "config", "notes": "2026 confirmed co-head pairing", "status": "valid" if coach_id in self.coach_by_id else "invalid", "detail": ""})
+            self.constraints.append({"constraint_type": "assign_co_head_coach", "subject_id": team_id, "target_id": coach_id, "value": "config", "notes": "configured confirmed co-head pairing", "status": "valid" if coach_id in self.coach_by_id else "invalid", "detail": ""})
         if self.overrides_path and self.overrides_path.exists():
             for raw in read_csv(self.overrides_path):
                 typ, sub, target = clean(raw.get("constraint_type")), clean(raw.get("subject_id")), clean(raw.get("target_id"))

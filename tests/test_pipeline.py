@@ -1094,7 +1094,7 @@ class PipelineTests(unittest.TestCase):
             shutil.copy(FIXTURES / "players.csv", processed / "updated-players.csv")
             shutil.copy(FIXTURES / "coaches.csv", processed / "updated-coaches.csv")
             shutil.copy(FIXTURES / "practice-slots.csv", data / "practice-slots.csv")
-            (data / "2026-4th-overrides.csv").write_text(
+            (data / "4th-overrides.csv").write_text(
                 "constraint_type,subject_id,target_id,value,notes\nassign_head_coach,4th-01,c-1,,head\n",
                 encoding="utf-8",
             )
@@ -1125,7 +1125,7 @@ class PipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             shutil.copy(FIXTURES / "practice-slots.csv", data / "practice-slots.csv")
-            (data / "2026-4th-overrides.csv").write_text(
+            (data / "4th-overrides.csv").write_text(
                 "constraint_type,subject_id,target_id,value,notes\nassign_head_coach,4th-01,c-1,,head\n",
                 encoding="utf-8",
             )

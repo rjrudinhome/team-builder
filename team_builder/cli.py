@@ -71,8 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build deterministic volleyball teams from CSV exports.")
     parser.add_argument("--division", default="all", help="One division, a comma-separated list, or 'all' (default). Practice slots are assigned across all selected divisions together.")
     parser.add_argument("--output-dir", type=Path, help="Defaults to ../otto-data/runs/<division>. Single division only.")
-    parser.add_argument("--config", type=Path, default=Path("config/2026.json"))
-    parser.add_argument("--overrides", type=Path, help="Defaults to ../otto-data/2026-<division>-overrides.csv. Single division only.")
+    parser.add_argument("--config", type=Path, default=Path("config/default.json"))
+    parser.add_argument("--overrides", type=Path, help="Defaults to ../otto-data/<division>-overrides.csv. Single division only.")
     parser.add_argument("--forecast-name", help="Name for an isolated Select forecast under runs/forecasts/.")
     parser.add_argument("--forecast-select", type=Path, help="Private CSV with one projected Select player reg_number per row.")
     parser.add_argument("--forecast-team-counts", type=Path, help="JSON object of scenario-only division-to-team-count overrides.")
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     runs_dir = ((data_dir / "runs" / "forecasts" / args.forecast_name) if forecast_requested else (data_dir / "runs")).expanduser().resolve()
     pipelines, skipped = [], []
     for division in requested:
-        overrides = args.overrides or data_dir / f"2026-{division}-overrides.csv"
+        overrides = args.overrides or data_dir / f"{division}-overrides.csv"
         # Confirmed head coaches come from the overrides file, so a division without one is not run.
         if not overrides.is_file():
             skipped.append({"division": division, "expected_overrides_file": str(overrides)})
