@@ -166,6 +166,14 @@ def unmet_coach_request_reason(
     return "COACH_ASSIGNED_TO_DIFFERENT_TEAM"
 
 
+def effective_roster_maximum(config: dict[str, Any], division: str) -> int:
+    roster = config["roster"]
+    maximum = roster["maximum"]
+    if config.get("mss_draft_happened", True):
+        return maximum
+    return roster.get("pre_mss_maximum_by_division", {}).get(division, maximum)
+
+
 def slot_ok(person: dict[str, str], slot: dict[str, str]) -> bool:
     return person.get(f"{slot['day']}_{slot['time'].lower()}") == "yes"
 
@@ -205,6 +213,10 @@ class Pipeline:
 
     def run(self) -> dict[str, int]:
         return run_divisions([self])[self.division]
+
+    @property
+    def maximum_roster_size(self) -> int:
+        return effective_roster_maximum(self.config, self.division)
 
     def prepare(self) -> None:
         if self.division not in self.config["team_counts"]:
@@ -519,7 +531,8 @@ class Pipeline:
                     "recommended_action": "Contact cluster households to revise friend requests or availability during registration.",
                 })
         counts = len(self.players); teams = self.config["team_counts"][self.division]; roster = self.config["roster"]
-        health = [{"division": self.division, "registered_players": str(counts), "configured_teams": str(teams), "minimum_capacity": str(teams * roster["minimum"]), "target_capacity": str(teams * roster["target"]), "maximum_capacity": str(teams * roster["maximum"]), "status": "feasible" if teams * roster["minimum"] <= counts <= teams * roster["maximum"] else "infeasible"}]
+        maximum = self.maximum_roster_size
+        health = [{"division": self.division, "registered_players": str(counts), "configured_teams": str(teams), "minimum_capacity": str(teams * roster["minimum"]), "target_capacity": str(teams * roster["target"]), "maximum_capacity": str(teams * maximum), "status": "feasible" if teams * roster["minimum"] <= counts <= teams * maximum else "infeasible"}]
         write_csv(self.output_dir / "04_friend_request_analysis.csv", ["request_id", "reg_number", "player_name", "submitter_name", "submitter_email", "requested_name", "resolution_status", "resolved_id", "resolved_name", "candidate_count", "recommended_action"], friend_analysis)
         write_csv(self.output_dir / "04_unresolved_friend_requests.csv", ["request_id", "reg_number", "player_name", "submitter_name", "submitter_email", "requested_name"], unresolved_friend_requests)
         write_csv(self.output_dir / "04_friendship_feasibility.csv", ["request_id", "source_reg_number", "target_reg_number", "status", "shared_slot_ids", "detail"], feasibility)
@@ -691,8 +704,8 @@ class Pipeline:
             locked_anchor_ids_by_slot: dict[str, set[str]] = {}
             if anchor_ids:
                 protected_ids = expand_forced_members(anchor_ids)
-                if len(protected_ids) > self.config["roster"]["maximum"]:
-                    assignment_issues.append({"team_id": tid, "severity": "warning", "issue": "coach child friend cluster exceeds roster maximum", "detail": f"{len(protected_ids)} protected players exceed the {self.config['roster']['maximum']}-player limit"})
+                if len(protected_ids) > self.maximum_roster_size:
+                    assignment_issues.append({"team_id": tid, "severity": "warning", "issue": "coach child friend cluster exceeds roster maximum", "detail": f"{len(protected_ids)} protected players exceed the {self.maximum_roster_size}-player limit"})
                 elif any(frozenset(pair) in self.separate_pairs for pair in combinations(sorted(protected_ids), 2)):
                     assignment_issues.append({"team_id": tid, "severity": "warning", "issue": "coach child friend cluster conflicts with separation constraint", "detail": "explicit player separation prevents an early cluster lock"})
                 else:
@@ -751,7 +764,8 @@ class Pipeline:
                         break
             coverable += covered
         coach_cover = sum(slot_ok(c, slot) for c in [*coaches, *extras])
-        spare = self.config["roster"]["maximum"] - info["anchor_size"]
+        maximum_roster_size = self.maximum_roster_size
+        spare = maximum_roster_size - info["anchor_size"]
         seed_cover = max((min(sum(slot_ok(self.player_by_id[pid], slot) for pid in comp), spare) for comp in self.friend_components if len(comp) >= 3), default=0) if info["anchor_size"] < SEED_TARGET else 0
         # Coach cluster: daughters (3), coach requesters (2), friends of either (1); ties favor keeping low-availability players.
         attending = {pid: w for pid, w in info["cluster_weight"].items() if slot_ok(self.player_by_id[pid], slot)}
@@ -762,7 +776,7 @@ class Pipeline:
         for f in flags: protected = protected * 2 + f
         requester_cover = sum(attending.values()) + satisfied_edges
         anchor_cover = -sum(self._open_slots(self.player_by_id[pid]) for pid in attending)
-        cluster_cover = sum(min(sum(slot_ok(self.player_by_id[pid], slot) for pid in comp), self.config["roster"]["maximum"]) ** 2 for comp in self.friend_components if len(comp) >= 3)
+        cluster_cover = sum(min(sum(slot_ok(self.player_by_id[pid], slot) for pid in comp), maximum_roster_size) ** 2 for comp in self.friend_components if len(comp) >= 3)
         mutual_pair_cover = sum(
             all(slot_ok(self.player_by_id[player_id], slot) for player_id in pair)
             and not any(all(slot_ok(self.player_by_id[player_id], selected_slot) for player_id in pair) for selected_slot in chosen)
@@ -816,18 +830,18 @@ class Pipeline:
         write_csv(self.output_dir / "05_coach_assignment_issues.csv", ["team_id", "severity", "issue", "detail"], assignment_issues)
 
     def _assign_players(self) -> None:
-        roster = self.config["roster"]; feasibility = []; operational = [t for t in self.teams if t["slot_id"]]
+        roster = self.config["roster"]; maximum_roster_size = self.maximum_roster_size; feasibility = []; operational = [t for t in self.teams if t["slot_id"]]
         team_count = len(self.teams)
         base_size, remainder = divmod(len(self.players), team_count)
-        if not roster["minimum"] <= base_size <= roster["maximum"] or (
-            remainder and base_size + 1 > roster["maximum"]
+        if not roster["minimum"] <= base_size <= maximum_roster_size or (
+            remainder and base_size + 1 > maximum_roster_size
         ):
             raise ValueError(
                 f"{len(self.players)} players cannot be distributed across {team_count} teams "
-                f"within the configured {roster['minimum']}-{roster['maximum']} roster range"
+                f"within the configured {roster['minimum']}-{maximum_roster_size} roster range"
             )
         # Anchor groups may fill a team to the roster maximum; limits are rebalanced afterward.
-        team_limits = {team["team_id"]: roster["maximum"] for team in self.teams}
+        team_limits = {team["team_id"]: maximum_roster_size for team in self.teams}
         for player in self.players:
             options = [t for t in operational if slot_ok(player, t)]
             feasibility.append({"reg_number": player["reg_number"], "player_name": player["player_name"], "division": player["division"], "feasible_team_count": str(len(options)), "feasible_team_ids": ";".join(t["team_id"] for t in options), "status": "feasible" if options else "infeasible"})
@@ -897,7 +911,7 @@ class Pipeline:
         # Rebalance remaining capacity: grow the smallest teams first so sizes stay as even as possible.
         sizes = {t["team_id"]: len(rosters[t["team_id"]]) for t in self.teams}
         for _ in range(len(self.players) - len(assigned)):
-            smallest = min((t for t in sizes if sizes[t] < roster["maximum"]), key=lambda t: (sizes[t], t), default=None)
+            smallest = min((t for t in sizes if sizes[t] < maximum_roster_size), key=lambda t: (sizes[t], t), default=None)
             if smallest is None: break
             sizes[smallest] += 1
         team_limits.update(sizes)
@@ -1105,7 +1119,7 @@ class Pipeline:
             summary_rows.append({"team_id": tid, "coach_count": str(len(self.team_coach_ids(t))), "daughters_linked": str(len(self.anchor_groups.get(tid, []))),
                                  "anchor_members_placed": str(sum(r["outcome"] == "on_team" for r in mine)), "final_roster_size": str(len(rosters[tid])),
                                  "cluster_members_placed": str(sum(1 for pid in rosters[tid] if stage_of.get(pid) == "cluster")),
-                                 "spots_left_to_max": str(roster["maximum"] - len(rosters[tid])), "blocked": "; ".join(f"{k}={v}" for k, v in sorted(blocked_counts.items()))})
+                                 "spots_left_to_max": str(maximum_roster_size - len(rosters[tid])), "blocked": "; ".join(f"{k}={v}" for k, v in sorted(blocked_counts.items()))})
         write_csv(self.output_dir / "05_anchor_team_summary.csv", ["team_id", "coach_count", "daughters_linked", "anchor_members_placed", "final_roster_size", "cluster_members_placed", "spots_left_to_max", "blocked"], summary_rows)
         write_csv(self.output_dir / "07_friend_clusters.csv", ["cluster_id", "cluster_size", "reg_number", "player_name", "availability", "assigned_team_id", "team_slot", "can_attend_team_slot", "requests_satisfied", "requests_unmet", "seed_team"], cluster_rows)
         self.assignments, self.unassigned, self.rosters = assigned, [p["reg_number"] for p in self.players if p["reg_number"] not in assigned], rosters
@@ -1181,7 +1195,7 @@ class Pipeline:
                     player,
                     requested_coach_teams,
                     self.rosters,
-                    int(self.config["roster"]["maximum"]),
+                    self.maximum_roster_size,
                 )
                 if reason == "COACH_TEAM_SLOT_UNAVAILABLE":
                     detail = "The requested coach's team practices at a time the player cannot attend."
@@ -1402,4 +1416,22 @@ def run_divisions(pipelines: list["Pipeline"]) -> dict[str, dict[str, int]]:
 
 
 def load_config(path: Path) -> dict[str, Any]:
-    with path.open(encoding="utf-8") as fh: return json.load(fh)
+    with path.open(encoding="utf-8") as fh:
+        config = json.load(fh)
+    if not isinstance(config, dict):
+        raise ValueError("configuration must be a JSON object")
+    if "mss_draft_happened" in config and not isinstance(config["mss_draft_happened"], bool):
+        raise ValueError("mss_draft_happened must be true or false")
+    roster = config.get("roster", {})
+    if not isinstance(roster, dict):
+        raise ValueError("roster must be a JSON object")
+    pre_mss_maximum = roster.get("pre_mss_maximum_by_division", {})
+    if not isinstance(pre_mss_maximum, dict):
+        raise ValueError("roster.pre_mss_maximum_by_division must be a JSON object")
+    if set(pre_mss_maximum) - {"7th", "8th"}:
+        raise ValueError("roster.pre_mss_maximum_by_division may only configure 7th and 8th")
+    standard_maximum = roster.get("maximum")
+    for division, maximum in pre_mss_maximum.items():
+        if type(maximum) is not int or type(standard_maximum) is not int or maximum <= standard_maximum:
+            raise ValueError(f"pre-MSS maximum for {division} must be an integer greater than roster.maximum")
+    return config

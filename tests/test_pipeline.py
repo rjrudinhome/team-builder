@@ -16,6 +16,8 @@ from team_builder.pipeline import (
     availability_pattern,
     available_slots,
     candidate_matches,
+    effective_roster_maximum,
+    load_config,
     players_with_no_friend_requests_met_count,
     run_divisions,
     unmet_coach_request_reason,
@@ -36,6 +38,49 @@ CONFIG = {
 class PipelineTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(OUTPUT, ignore_errors=True)
+
+    def test_mss_config_selects_grade_specific_roster_maximum(self):
+        config = load_config(ROOT.parent / "config" / "default.json")
+        self.assertFalse(config["mss_draft_happened"])
+        self.assertEqual(effective_roster_maximum(config, "6th"), 12)
+        self.assertEqual(effective_roster_maximum(config, "7th"), 13)
+        self.assertEqual(effective_roster_maximum(config, "8th"), 16)
+
+        config["mss_draft_happened"] = True
+        for division in ("6th", "7th", "8th"):
+            with self.subTest(division=division):
+                self.assertEqual(effective_roster_maximum(config, division), 12)
+
+    def test_legacy_config_keeps_existing_roster_maximum(self):
+        self.assertEqual(effective_roster_maximum(CONFIG, "7th"), 3)
+
+    def test_load_config_rejects_invalid_mss_settings(self):
+        invalid_configs = (
+            (
+                {
+                    "mss_draft_happened": "no",
+                    "roster": {"maximum": 12},
+                },
+                "mss_draft_happened",
+            ),
+            (
+                {
+                    "mss_draft_happened": False,
+                    "roster": {
+                        "maximum": 12,
+                        "pre_mss_maximum_by_division": {"7th": 12},
+                    },
+                },
+                "pre-MSS maximum",
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "config.json"
+            for config, message in invalid_configs:
+                with self.subTest(message=message):
+                    path.write_text(json.dumps(config), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_config(path)
 
     def test_availability_parsing(self):
         self.assertEqual(availability("Available either slot"), (True, True, "either"))

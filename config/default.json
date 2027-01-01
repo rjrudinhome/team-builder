@@ -16,7 +16,16 @@
     "Age Group >High School House": "high-school",
     "Age Group >High School Select and Travel (Tryout required!)": "high-school"
   },
-  "roster": {"minimum": 10, "target": 11, "maximum": 12},
+  "mss_draft_happened": false,
+  "roster": {
+    "minimum": 10,
+    "target": 11,
+    "maximum": 12,
+    "pre_mss_maximum_by_division": {
+      "7th": 13,
+      "8th": 16
+    }
+  },
   "fixed_team_heads": {},
   "fixed_co_heads": {}
 }
